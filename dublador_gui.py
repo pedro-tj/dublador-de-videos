@@ -24,10 +24,15 @@ VOZES = {
     "Italiano — Elsa (feminina)": "it-IT-ElsaNeural",
     "Italiano — Isabella (feminina)": "it-IT-IsabellaNeural",
     "Italiano — Diego (masculina)": "it-IT-DiegoNeural",
+    "Francês — Denise (feminina)": "fr-FR-DeniseNeural",
+    "Francês — Henri (masculina)": "fr-FR-HenriNeural",
+    "Alemão — Katja (feminina)": "de-DE-KatjaNeural",
+    "Alemão — Conrad (masculina)": "de-DE-ConradNeural",
     "Espanhol — Elvira (feminina)": "es-ES-ElviraNeural",
     "Inglês — Aria (feminina)": "en-US-AriaNeural",
 }
-IDIOMAS = {"it-IT": "it", "es-ES": "es", "en-US": "en"}
+IDIOMAS = {"it-IT": "it", "fr-FR": "fr", "de-DE": "de",
+           "es-ES": "es", "en-US": "en"}
 
 
 class Janela(tk.Tk):
