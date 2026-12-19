@@ -46,6 +46,7 @@ class Janela(tk.Tk):
         self.duracao = tk.StringVar()
         self.voz = tk.StringVar(value=list(VOZES)[0])
         self.saida = tk.StringVar(value="dublagem-it.mp3")
+        self.tradutor = tk.StringVar(value="Ollama local (sem limite)")
         self._montar()
         self.after(150, self._ler_fila)
 
@@ -59,7 +60,7 @@ class Janela(tk.Tk):
                  fg="#555555").pack(pady=(0, 8))
 
         # arquivo de legendas
-        quadro = tk.LabelFrame(self, text="1. Arquivo de legendas (.srt ou .vtt do YouTube Studio)")
+        quadro = tk.LabelFrame(self, text="1. Arquivo de legendas (.srt, .vtt, .sbv ou transcript.txt do YouTube Studio)")
         quadro.pack(fill="x", **pad)
         tk.Entry(quadro, textvariable=self.arquivo).pack(
             side="left", fill="x", expand=True, padx=8, pady=8)
@@ -79,6 +80,14 @@ class Janela(tk.Tk):
         ttk.Combobox(quadro2, textvariable=self.voz, values=list(VOZES),
                      state="readonly", width=34).grid(
             row=1, column=1, columnspan=2, sticky="w", pady=8)
+        tk.Label(quadro2, text="Tradutor:").grid(
+            row=2, column=0, sticky="e", padx=8, pady=8)
+        ttk.Combobox(quadro2, textvariable=self.tradutor,
+                     values=["Ollama local (sem limite)",
+                             "Internet (MyMemory/Google)",
+                             "Já traduzido — só gerar a voz"],
+                     state="readonly", width=34).grid(
+            row=2, column=1, columnspan=2, sticky="w", pady=8)
 
         # saída
         quadro3 = tk.LabelFrame(self, text="3. Arquivo de saída (MP3)")
@@ -108,7 +117,7 @@ class Janela(tk.Tk):
     def _escolher(self):
         caminho = filedialog.askopenfilename(
             title="Escolha o arquivo de legendas",
-            filetypes=[("Legendas", "*.srt *.vtt *.txt"), ("Todos os arquivos", "*.*")])
+            filetypes=[("Legendas", "*.srt *.vtt *.sbv *.txt"), ("Todos os arquivos", "*.*")])
         if caminho:
             self.arquivo.set(caminho)
             base = os.path.splitext(os.path.basename(caminho))[0]
@@ -157,7 +166,7 @@ class Janela(tk.Tk):
         arquivo = self.arquivo.get().strip()
         if not arquivo or not os.path.isfile(arquivo):
             messagebox.showwarning("Falta a legenda",
-                                   "Escolha primeiro o arquivo de legendas (.srt, .vtt ou transcript.txt).")
+                                   "Escolha primeiro o arquivo de legendas (.srt, .vtt, .sbv ou transcript.txt).")
             return
         if subprocess.run(["which", "ffmpeg"], capture_output=True).returncode != 0:
             messagebox.showerror("Falta o ffmpeg",
@@ -170,11 +179,14 @@ class Janela(tk.Tk):
         threading.Thread(
             target=self._trabalhar,
             args=(arquivo, self.duracao.get().strip(), voz_id, idioma,
-                  self.saida.get().strip() or "dublagem-it.mp3"),
+                  self.saida.get().strip() or "dublagem-it.mp3",
+                  "internet" if self.tradutor.get().startswith("Internet")
+                  else "nenhum" if self.tradutor.get().startswith("Já")
+                  else "auto"),
             daemon=True).start()
 
     # ---------------------------------------------------------- trabalho
-    def _trabalhar(self, arquivo, duracao_txt, voz_id, idioma, saida):
+    def _trabalhar(self, arquivo, duracao_txt, voz_id, idioma, saida, motor="auto"):
         """Roda em segundo plano; avisa a janela pela fila."""
         import asyncio
         import tempfile
@@ -187,7 +199,7 @@ class Janela(tk.Tk):
                 dublador.ler_legenda(arquivo, duracao_informada))
             if not trechos:
                 raise ValueError("Não encontrei trechos de legenda nesse arquivo. "
-                                 "Confira se é o .srt, .vtt ou transcript.txt baixado do YouTube Studio.")
+                                 "Confira se é o .srt, .vtt, .sbv ou transcript.txt baixado do YouTube Studio.")
             self._log(f"{len(trechos)} trechos de fala encontrados.")
 
             if duracao_txt:
@@ -197,8 +209,15 @@ class Janela(tk.Tk):
                 duracao_total = trechos[-1][1] + 2
             self._log(f"Duração da faixa final: {duracao_total:.0f} segundos.")
 
-            self._log("Traduzindo… (precisa de internet)")
-            textos = dublador.traduzir([t[2] for t in trechos], idioma)
+            if motor == "nenhum":
+                self._log("Legenda já traduzida: gerando a voz direto, "
+                          "sem traduzir.")
+                textos = [t[2] for t in trechos]
+            else:
+                self._log("Traduzindo… (Ollama local; internet só de reserva)"
+                          if motor == "auto" else "Traduzindo pela internet…")
+                textos = dublador.traduzir([t[2] for t in trechos], idioma,
+                                           motor=motor)
 
             roteiro = os.path.splitext(saida)[0] + "-roteiro.txt"
             with open(roteiro, "w", encoding="utf-8") as f:

@@ -26,12 +26,15 @@ Nesse modo o áudio sai contínuo, sem sincronia fina (bom para testar a voz).
 
 import argparse
 import asyncio
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 # ---------------------------------------------------------------- legendas
 
@@ -51,13 +54,16 @@ def tempo_para_segundos(t):
 def ler_legenda(caminho, duracao_total=None):
     """Retorna lista de (inicio_seg, fim_seg, texto).
 
-    Aceita .srt, .vtt e o transcript.txt do YouTube Studio
+    Aceita .srt, .vtt, .sbv e o transcript.txt do YouTube Studio
     (linhas no formato '0:00 texto da fala', só com o tempo de início;
     o fim de cada trecho é o início do próximo).
     """
     with open(caminho, encoding="utf-8-sig", errors="replace") as f:
         conteudo = f.read()
     trechos = _ler_srt_vtt(conteudo)
+    if trechos:
+        return trechos
+    trechos = _ler_sbv(conteudo)
     if trechos:
         return trechos
     trechos = _ler_transcript_txt(conteudo)
@@ -147,6 +153,39 @@ def _ler_srt_vtt(conteudo):
     return trechos
 
 
+def _ler_sbv(conteudo):
+    """Formato .sbv do YouTube: '0:00:00.000,0:00:03.500' numa linha,
+    o texto da fala nas linhas seguintes, linha em branco entre trechos."""
+    padrao = re.compile(
+        r"^\s*(\d{1,2}:\d{2}:\d{2}\.\d{3})\s*,\s*"
+        r"(\d{1,2}:\d{2}:\d{2}\.\d{3})\s*$")
+    trechos = []
+    inicio = fim = None
+    linhas = []
+
+    def fechar():
+        if inicio is None:
+            return
+        texto = " ".join(l.strip() for l in linhas if l.strip())
+        texto = re.sub(r"<[^>]+>", "", texto)
+        texto = re.sub(r"\[[^\]]*\]", "", texto)
+        texto = re.sub(r"\s+", " ", texto).strip()
+        if texto:
+            trechos.append((inicio, fim, texto))
+
+    for linha in conteudo.splitlines():
+        m = padrao.match(linha)
+        if m:
+            fechar()
+            inicio = tempo_para_segundos(m.group(1))
+            fim = tempo_para_segundos(m.group(2))
+            linhas = []
+        elif inicio is not None:
+            linhas.append(linha)
+    fechar()
+    return trechos
+
+
 def juntar_trechos(trechos, max_chars=220):
     """Junta trechos vizinhos em frases maiores (voz mais natural),
     mantendo o tempo de início do primeiro e o fim do último."""
@@ -167,8 +206,98 @@ def juntar_trechos(trechos, max_chars=220):
 
 # ---------------------------------------------------------------- tradução
 
-def traduzir(textos, destino="it"):
-    """Traduz uma lista de textos pt -> destino. Grátis (Google Translate)."""
+# ---------------------------------------------------------------- tradução local (Ollama)
+
+NOMES_IDIOMA = {"it": "italiano", "fr": "francês", "de": "alemão",
+                "es": "espanhol", "en": "inglês", "pt": "português"}
+# Modelos preferidos para traduzir, do melhor para o mais leve.
+# O qwen2.5-coder:3b (que o Pedro já tem) entra na lista para funcionar
+# sem baixar nada; um modelo de conversa (qwen2.5:7b) traduz melhor.
+MODELOS_PREFERIDOS = ["qwen2.5:7b", "qwen2.5:14b", "llama3.1:8b",
+                      "qwen2.5:3b", "qwen2.5-coder:7b", "qwen2.5-coder:3b"]
+
+
+def _ollama_url():
+    return os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+
+
+def _ollama_modelo():
+    """Descobre um modelo instalado no Ollama local. None se não responder."""
+    forcado = os.environ.get("OLLAMA_MODELO")
+    if forcado:
+        return forcado
+    try:
+        with urllib.request.urlopen(_ollama_url() + "/api/tags", timeout=3) as r:
+            dados = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+    instalados = [m.get("name", "") for m in dados.get("models", [])]
+    if not instalados:
+        return None
+    for preferido in MODELOS_PREFERIDOS:
+        if preferido in instalados:
+            return preferido
+    return instalados[0]
+
+
+def _traduzir_ollama(texto, destino, modelo):
+    idioma = NOMES_IDIOMA.get(destino, destino)
+    prompt = (
+        f"Traduza o texto abaixo do português para {idioma}. "
+        "Responda SOMENTE com a tradução, sem explicações, sem aspas "
+        "e sem repetir o original. Mantenha números, medidas e nomes "
+        "de materiais como estão.\n\n" + texto)
+    corpo = json.dumps({
+        "model": modelo,
+        "prompt": prompt,
+        "stream": False,
+        "options": {"temperature": 0.2},
+    }).encode("utf-8")
+    pedido = urllib.request.Request(
+        _ollama_url() + "/api/generate", data=corpo,
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(pedido, timeout=180) as r:
+        dados = json.loads(r.read().decode("utf-8"))
+    traduzido = (dados.get("response") or "").strip().strip('"').strip()
+    return traduzido or None
+
+
+def traduzir(textos, destino="it", motor="auto"):
+    """Traduz uma lista de textos pt -> destino.
+
+    motor="auto" (padrão): tenta o Ollama do próprio computador primeiro
+    (sem limite nem bloqueio) e usa os serviços gratuitos da internet
+    (MyMemory, depois Google) só se o Ollama não responder ou falhar
+    num trecho. motor="internet" pula o Ollama.
+    """
+    modelo = _ollama_modelo() if motor != "internet" else None
+    if modelo:
+        print(f"  traduzindo no Ollama local (modelo {modelo})")
+    elif motor != "internet":
+        print("  Ollama local não respondeu; usando os serviços da internet")
+    resultado_ollama = []
+    if modelo:
+        for n, texto in enumerate(textos, 1):
+            try:
+                traduzido = _traduzir_ollama(texto, destino, modelo)
+            except Exception:
+                traduzido = None
+            resultado_ollama.append(traduzido)
+            if n % 20 == 0:
+                print(f"  traduzidos {n}/{len(textos)} trechos (Ollama)")
+        if all(resultado_ollama):
+            return resultado_ollama
+        faltando = sum(1 for t in resultado_ollama if not t)
+        print(f"  {faltando} trecho(s) sem tradução local; "
+              "completando pela internet")
+        # traduz pela internet só o que faltou, mantendo o resto local
+        indices = [i for i, t in enumerate(resultado_ollama) if not t]
+        reserva = traduzir([textos[i] for i in indices], destino,
+                           motor="internet")
+        for i, traduzido in zip(indices, reserva):
+            resultado_ollama[i] = traduzido
+        return resultado_ollama
+
     try:
         from deep_translator import GoogleTranslator
     except ImportError:
@@ -277,6 +406,12 @@ def main():
     ap.add_argument("--texto", action="store_true",
                     help="o arquivo é texto corrido, sem tempos (áudio contínuo, sem sincronia)")
     ap.add_argument("--saida", help="nome do MP3 final (padrão: dublagem-<idioma>.mp3)")
+    ap.add_argument("--tradutor", choices=["auto", "ollama", "internet", "nenhum"],
+                    default="auto",
+                    help="auto/ollama = traduz no Ollama local, internet "
+                         "só de reserva; internet = MyMemory/Google; "
+                         "nenhum = o arquivo já está traduzido (ex.: pelo "
+                         "Gemini), só gera a voz")
     args = ap.parse_args()
 
     if not os.path.isfile(args.arquivo):
@@ -295,8 +430,12 @@ def main():
     if args.texto:
         with open(args.arquivo, encoding="utf-8-sig") as f:
             texto = f.read().strip()
-        print("Traduzindo o texto...")
-        traduzido = traduzir([texto], args.idioma)[0]
+        if args.tradutor == "nenhum":
+            traduzido = texto
+            print("Texto já traduzido: gerando a voz direto, sem traduzir.")
+        else:
+            print("Traduzindo o texto...")
+            traduzido = traduzir([texto], args.idioma, motor=args.tradutor)[0]
         print("Gerando a voz...")
         asyncio.run(gerar_voz(traduzido, args.voz, saida))
         print(f"Pronto: {saida} ({duracao_audio(saida):.0f} segundos)")
@@ -309,14 +448,18 @@ def main():
     trechos = juntar_trechos(ler_legenda(args.arquivo, duracao_informada))
     if not trechos:
         sys.exit("Não encontrei trechos de legenda nesse arquivo. "
-                 "Confira se é o .srt, .vtt ou transcript.txt baixado do YouTube Studio.")
+                 "Confira se é o .srt, .vtt, .sbv ou transcript.txt baixado do YouTube Studio.")
     print(f"{len(trechos)} trechos de fala encontrados.")
 
     duracao_total = duracao_informada if duracao_informada else trechos[-1][1] + 2
     print(f"Duração da faixa final: {duracao_total:.0f} segundos.")
 
-    print("Traduzindo para italiano...")
-    textos_it = traduzir([t[2] for t in trechos], args.idioma)
+    if args.tradutor == "nenhum":
+        print("Legenda já traduzida: gerando a voz direto, sem traduzir.")
+        textos_it = [t[2] for t in trechos]
+    else:
+        print("Traduzindo...")
+        textos_it = traduzir([t[2] for t in trechos], args.idioma, motor=args.tradutor)
 
     # guarda a tradução ao lado, para conferir antes de subir
     roteiro = os.path.splitext(saida)[0] + "-roteiro.txt"
