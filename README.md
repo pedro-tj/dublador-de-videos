@@ -1,4 +1,4 @@
-# Dublador Italiano 🇮🇹
+# Dublador de Vídeos 🎙️
 
 Programa em Python para gerar a faixa de áudio dublada dos vídeos da Dezinha
 (e dos seus), rodando no seu computador, grátis. Dubla em **5 idiomas**:
@@ -21,7 +21,7 @@ virtual** (`venv`) dentro da própria pasta — foi assim que funcionou:
 
 ```bash
 sudo pacman -S ffmpeg
-cd ~/dublador-italiano
+cd ~/dublador-de-videos
 python3 -m venv venv
 venv/bin/pip install deep-translator edge-tts
 ```
@@ -29,7 +29,7 @@ venv/bin/pip install deep-translator edge-tts
 Se der erro de Tkinter ao abrir a janela: `sudo pacman -S tk`.
 
 > Ao atualizar o programa com um zip novo, extraia **por cima** da pasta
-> `~/dublador-italiano` **sem apagar a pasta `venv`** — ela continua valendo.
+> `~/dublador-de-videos` **sem apagar a pasta `venv`** — ela continua valendo.
 > Os arquivos do programa ficam ao lado da `venv`, não dentro de outra pasta
 > com o mesmo nome.
 
@@ -85,7 +85,7 @@ trechos sem traduzir (o programa avisa no andamento quando isso acontece).
 ## Usar com interface (janela com botões)
 
 ```bash
-cd ~/dublador-italiano
+cd ~/dublador-de-videos
 venv/bin/python dublador_gui.py
 ```
 
@@ -133,7 +133,7 @@ Vozes disponíveis:
 Para conferir quais vozes offline o seu PC tem:
 
 ```bash
-cd ~/dublador-italiano
+cd ~/dublador-de-videos
 python3 verificar-vozes.py
 ```
 
@@ -144,7 +144,7 @@ não estiver instalada, baixe ela no app **TTS BigLinux**, em
 ## Usar pelo terminal
 
 ```bash
-cd ~/dublador-italiano
+cd ~/dublador-de-videos
 venv/bin/python dublador.py legenda-it.sbv --duracao 16:01 --tradutor nenhum
 ```
 

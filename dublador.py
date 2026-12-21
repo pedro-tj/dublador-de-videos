@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Dublador Italiano — faixa de áudio dublada para vídeos da Dezinha (e do Pedro).
+Dublador de Vídeos — faixa de áudio dublada para vídeos da Dezinha (e do Pedro).
 
 O que ele faz, em 4 passos:
   1. Lê o arquivo de legendas (.srt ou .vtt) baixado do YouTube Studio.

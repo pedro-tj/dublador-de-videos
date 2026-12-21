@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Dublador Italiano — interface gráfica (janela com botões).
+Dublador de Vídeos — interface gráfica (janela com botões).
 
 Uso:  python3 dublador_gui.py
 Requer o dublador.py na mesma pasta e as bibliotecas:
@@ -38,7 +38,7 @@ IDIOMAS = {"it-IT": "it", "fr-FR": "fr", "de-DE": "de",
 class Janela(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Dublador Italiano 🇮🇹")
+        self.title("Dublador de Vídeos 🎙️")
         self.geometry("640x560")
         self.minsize(560, 480)
         self.fila = queue.Queue()
@@ -55,7 +55,7 @@ class Janela(tk.Tk):
     def _montar(self):
         pad = {"padx": 12, "pady": 6}
 
-        tk.Label(self, text="Dublador Italiano 🇮🇹",
+        tk.Label(self, text="Dublador de Vídeos 🎙️",
                  font=("Sans", 16, "bold")).pack(pady=(12, 2))
         tk.Label(self, text="Gera a faixa de áudio dublada a partir das legendas do vídeo",
                  fg="#555555").pack(pady=(0, 8))
