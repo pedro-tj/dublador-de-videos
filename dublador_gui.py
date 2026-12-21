@@ -47,6 +47,7 @@ class Janela(tk.Tk):
         self.voz = tk.StringVar(value=list(VOZES)[0])
         self.saida = tk.StringVar(value="dublagem-it.mp3")
         self.tradutor = tk.StringVar(value="Ollama local (sem limite)")
+        self.motor_voz = tk.StringVar(value="Microsoft (internet)")
         self._montar()
         self.after(150, self._ler_fila)
 
@@ -82,6 +83,13 @@ class Janela(tk.Tk):
             row=1, column=1, columnspan=2, sticky="w", pady=8)
         tk.Label(quadro2, text="Tradutor:").grid(
             row=2, column=0, sticky="e", padx=8, pady=8)
+        tk.Label(quadro2, text="Motor de voz:").grid(
+            row=3, column=0, sticky="e", padx=8, pady=8)
+        ttk.Combobox(quadro2, textvariable=self.motor_voz,
+                     values=["Microsoft (internet)",
+                             "Offline — motor do PC (Kokoro/Piper)"],
+                     state="readonly", width=34).grid(
+            row=3, column=1, columnspan=2, sticky="w", pady=8)
         ttk.Combobox(quadro2, textvariable=self.tradutor,
                      values=["Ollama local (sem limite)",
                              "Internet (MyMemory/Google)",
@@ -182,11 +190,14 @@ class Janela(tk.Tk):
                   self.saida.get().strip() or "dublagem-it.mp3",
                   "internet" if self.tradutor.get().startswith("Internet")
                   else "nenhum" if self.tradutor.get().startswith("Já")
-                  else "auto"),
+                  else "auto",
+                  "offline" if self.motor_voz.get().startswith("Offline")
+                  else "microsoft"),
             daemon=True).start()
 
     # ---------------------------------------------------------- trabalho
-    def _trabalhar(self, arquivo, duracao_txt, voz_id, idioma, saida, motor="auto"):
+    def _trabalhar(self, arquivo, duracao_txt, voz_id, idioma, saida, motor="auto",
+                   motor_voz="microsoft"):
         """Roda em segundo plano; avisa a janela pela fila."""
         import asyncio
         import tempfile
@@ -229,7 +240,10 @@ class Janela(tk.Tk):
                 segmentos = []
                 for n, ((ini, _fim, _), texto) in enumerate(zip(trechos, textos), 1):
                     caminho = os.path.join(pasta, f"trecho-{n:04d}.mp3")
-                    asyncio.run(dublador.gerar_voz(texto, voz_id, caminho))
+                    usado = dublador.gerar_voz_trecho(
+                        texto, voz_id, idioma, caminho, motor_voz)
+                    if n == 1:
+                        self._log(f"Motor de voz usado: {usado}")
                     proximo = trechos[n][0] if n < len(trechos) else duracao_total
                     caminho = dublador.acelerar_se_preciso(
                         caminho, max(proximo - ini, 0.5), pasta)

@@ -342,6 +342,15 @@ async def gerar_voz(texto, voz, destino_mp3):
     await comunicador.save(destino_mp3)
 
 
+def gerar_voz_trecho(texto, voz, idioma, destino_mp3, motor_voz="microsoft"):
+    """Gera a voz de um trecho: Microsoft (internet) ou offline (PC)."""
+    if motor_voz == "offline":
+        import vozes_offline
+        return vozes_offline.gerar_voz_offline(texto, idioma, destino_mp3)
+    asyncio.run(gerar_voz(texto, voz, destino_mp3))
+    return "Microsoft"
+
+
 def duracao_audio(caminho):
     saida = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -406,6 +415,11 @@ def main():
     ap.add_argument("--texto", action="store_true",
                     help="o arquivo é texto corrido, sem tempos (áudio contínuo, sem sincronia)")
     ap.add_argument("--saida", help="nome do MP3 final (padrão: dublagem-<idioma>.mp3)")
+    ap.add_argument("--motor-voz", choices=["microsoft", "offline"],
+                    default="microsoft",
+                    help="microsoft = vozes da Microsoft (precisa de internet); "
+                         "offline = motores do PC (Kokoro/Piper/espeak-ng), "
+                         "sem internet")
     ap.add_argument("--tradutor", choices=["auto", "ollama", "internet", "nenhum"],
                     default="auto",
                     help="auto/ollama = traduz no Ollama local, internet "
@@ -418,11 +432,12 @@ def main():
         sys.exit(f"Arquivo não encontrado: {args.arquivo}")
     if subprocess.run(["which", "ffmpeg"], capture_output=True).returncode != 0:
         sys.exit("Falta o ffmpeg. No BigLinux:  sudo pacman -S ffmpeg")
-    try:
-        import edge_tts  # noqa: F401
-    except ImportError:
-        sys.exit("Falta a biblioteca de voz. Rode:\n"
-                 "  pip install --user edge-tts deep-translator")
+    if args.motor_voz == "microsoft":
+        try:
+            import edge_tts  # noqa: F401
+        except ImportError:
+            sys.exit("Falta a biblioteca de voz. Rode:\n"
+                     "  venv/bin/pip install edge-tts deep-translator")
 
     saida = args.saida or f"dublagem-{args.idioma}.mp3"
 
@@ -437,7 +452,9 @@ def main():
             print("Traduzindo o texto...")
             traduzido = traduzir([texto], args.idioma, motor=args.tradutor)[0]
         print("Gerando a voz...")
-        asyncio.run(gerar_voz(traduzido, args.voz, saida))
+        motor = gerar_voz_trecho(traduzido, args.voz, args.idioma, saida,
+                                 args.motor_voz)
+        print(f"Motor de voz usado: {motor}")
         print(f"Pronto: {saida} ({duracao_audio(saida):.0f} segundos)")
         return
 
@@ -472,7 +489,8 @@ def main():
         segmentos = []
         for n, ((ini, fim, _), texto) in enumerate(zip(trechos, textos_it), 1):
             caminho = os.path.join(pasta, f"trecho-{n:04d}.mp3")
-            asyncio.run(gerar_voz(texto, args.voz, caminho))
+            gerar_voz_trecho(texto, args.voz, args.idioma, caminho,
+                             args.motor_voz)
             # espaço até o próximo trecho (ou até o fim do vídeo)
             proximo = trechos[n][0] if n < len(trechos) else duracao_total
             caminho = acelerar_se_preciso(caminho, max(proximo - ini, 0.5), pasta)
